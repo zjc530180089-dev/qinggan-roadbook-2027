@@ -1,0 +1,414 @@
+'use strict';
+
+(() => {
+  const trip = JSON.parse(document.getElementById('trip-data').textContent);
+  const byId = id => document.getElementById(id);
+  const dialog = byId('travel-ledger');
+  const form = byId('ledger-form');
+  const viewDate = byId('ledger-day');
+  const entryDate = byId('expense-day');
+  const category = byId('expense-category');
+  const kind = byId('expense-kind');
+  const amount = byId('expense-amount');
+  const note = byId('expense-note');
+  const imageInput = byId('ledger-image');
+  const selectImage = byId('ledger-pick');
+  const messages = byId('ledger-message');
+  const ocrStatus = byId('ledger-ocr-status');
+  const suggestions = byId('ledger-candidates');
+  const receipt = byId('ledger-receipt');
+  const photo = byId('ledger-thumbnail');
+  const categories = ['餐饮', '住宿', '加油／充电', '过路／停车', '门票／景交', '购物', '其他'];
+  const permittedDates = new Set(trip.days.map(day => day.date));
+  const currency = new Intl.NumberFormat('zh-CN', {style:'currency', currency:'CNY'});
+  const money = cents => currency.format(cents / 100);
+  let entries = [];
+  let database;
+  let ocrWorker;
+  let editing;
+  let receiptHash = '';
+  let photoUrl;
+  let revision = 0;
+  let progressRevision = 0;
+  let busy = false;
+
+  for (const day of trip.days) {
+    const label = `D${day.id} · ${day.short} · ${day.shortTitle}`;
+    viewDate.add(new Option(label, day.date));
+    entryDate.add(new Option(label, day.date));
+  }
+  for (const name of categories) category.add(new Option(name, name));
+
+  function message(element, text, error = false) {
+    element.textContent = text;
+    element.hidden = !text;
+    element.dataset.error = String(error);
+  }
+
+  function openDatabase() {
+    if (!database) database = new Promise((resolve, reject) => {
+      const request = indexedDB.open('qinggan-roadbook-2027', 1);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('expenses', {keyPath:'id'});
+        store.createIndex('receiptHash', 'receiptHash', {unique:true});
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {db.close(); database = undefined;};
+        resolve(db);
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('请关闭同一网页的旧标签页后重试。'));
+    }).catch(error => {
+      database = undefined;
+      throw error;
+    });
+    return database;
+  }
+
+  async function transact(mode, operation) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('expenses', mode);
+      const request = operation(tx.objectStore('expenses'));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(request.error || tx.error);
+    });
+  }
+
+  async function refresh() {
+    entries = (await transact('readonly', store => store.getAll())).sort((a,b) => b.created - a.created);
+    render();
+  }
+
+  const net = items => items.reduce((sum, entry) => sum + (entry.kind === 'refund' ? -entry.cents : entry.cents), 0);
+
+  function renderStats(target, sums) {
+    target.replaceChildren(...sums.map(([label, cents]) => {
+      const row = document.createElement('div');
+      const name = document.createElement('dt');
+      const value = document.createElement('dd');
+      name.textContent = label;
+      value.textContent = money(cents);
+      row.append(name, value);
+      return row;
+    }));
+  }
+
+  function render() {
+    const daily = entries.filter(item => item.day === viewDate.value);
+    const spending = net(entries.filter(item => item.kind === 'expense'));
+    const refunds = -net(entries.filter(item => item.kind === 'refund'));
+    byId('ledger-day-total').textContent = money(net(daily));
+    byId('ledger-trip-total').textContent = money(spending - refunds);
+    byId('ledger-trip-breakdown').textContent = `${entries.length} 笔 · 支出 ${money(spending)} · 退款 ${money(refunds)}`;
+    renderStats(byId('ledger-by-day'), trip.days.map(day => [day.short, net(entries.filter(item => item.day === day.date))]));
+    renderStats(byId('ledger-by-category'), categories.map(name => [name, net(entries.filter(item => item.category === name))]));
+    byId('ledger-export').disabled = !entries.length;
+    byId('ledger-empty').hidden = Boolean(daily.length);
+    byId('ledger-entries').replaceChildren(...daily.map(entry => {
+      const item = document.createElement('li');
+      item.className = 'ledger-entry';
+      const title = document.createElement('strong');
+      title.textContent = entry.note || entry.category;
+      const value = document.createElement('strong');
+      value.className = 'entry-money';
+      value.textContent = money(entry.kind === 'refund' ? -entry.cents : entry.cents);
+      const meta = document.createElement('small');
+      meta.textContent = `${entry.category} · ${entry.kind === 'refund' ? '退款' : '支出'}`;
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = '编辑';
+      edit.setAttribute('aria-label', `编辑 ${title.textContent} ${value.textContent}`);
+      edit.addEventListener('click', () => showForm(entry));
+      item.append(title, value, meta, edit);
+      return item;
+    }));
+  }
+
+  function setView(mode) {
+    const daily = mode === 'daily';
+    byId('ledger-daily').hidden = !daily;
+    byId('ledger-trip').hidden = daily;
+    byId('ledger-daily-tab').setAttribute('aria-pressed', String(daily));
+    byId('ledger-trip-tab').setAttribute('aria-pressed', String(!daily));
+  }
+
+  function clearReceipt() {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = undefined;
+    photo.removeAttribute('src');
+    receipt.open = false;
+    receipt.hidden = true;
+    suggestions.replaceChildren();
+    suggestions.hidden = true;
+    message(ocrStatus, '');
+  }
+
+  function showForm(entry, focus = true) {
+    revision++;
+    clearReceipt();
+    editing = entry;
+    receiptHash = entry?.receiptHash || '';
+    entryDate.value = entry?.day || viewDate.value;
+    category.value = entry?.category || '其他';
+    kind.value = entry?.kind || 'expense';
+    amount.value = entry ? (entry.cents/100).toFixed(2) : '';
+    amount.setCustomValidity('');
+    note.value = entry?.note || '';
+    byId('ledger-form-title').textContent = entry ? '编辑账目' : '新增记账';
+    remove.hidden = !entry;
+    form.hidden = false;
+    form.scrollIntoView({block:'nearest'});
+    if (focus) amount.focus({preventScroll:true});
+  }
+
+  function closeForm() {
+    revision++;
+    clearReceipt();
+    form.hidden = true;
+    editing = undefined;
+    receiptHash = '';
+  }
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = '删除这笔';
+  remove.hidden = true;
+  remove.addEventListener('click', async () => {
+    if (!editing || !confirm('删除这笔账目？')) return;
+    try {
+      await transact('readwrite', store => store.delete(editing.id));
+      closeForm();
+      await refresh();
+      message(messages, '已删除。');
+    } catch {
+      message(messages, '删除失败，请重试。', true);
+    }
+  });
+  form.append(remove);
+
+  function centsFrom(value) {
+    const clean = String(value).normalize('NFKC').trim().replace(/[,\s]/g, '');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) return null;
+    const cents = Math.round(Number(clean) * 100);
+    return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const cents = centsFrom(amount.value);
+    if (cents === null) {
+      amount.setCustomValidity('请填写大于 0 的有效金额，最多两位小数。');
+      amount.reportValidity();
+      return;
+    }
+    const save = byId('ledger-save');
+    if (save.disabled || !permittedDates.has(entryDate.value)) return;
+    save.disabled = true;
+    const data = {
+      id:editing?.id || crypto.randomUUID(), created:editing?.created || Date.now(),
+      day:entryDate.value, category:category.value, kind:kind.value, cents, note:note.value.trim()
+    };
+    if (receiptHash) data.receiptHash = receiptHash;
+    try {
+      await transact('readwrite', store => store.put(data));
+      viewDate.value = data.day;
+      closeForm();
+      await refresh();
+      message(messages, '已保存。');
+    } catch (error) {
+      message(ocrStatus, error?.name === 'ConstraintError' ? '这张截图已经对应一笔账目。' : '保存失败，请检查浏览器的存储权限后重试。', true);
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  function parseReceipt(text) {
+    const lines = text.normalize('NFKC').split(/\r?\n/)
+      .map(line => line.trim().replace(/([\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu,'$1'))
+      .filter(Boolean);
+    const values = new Map();
+    const payment = /实付|实际支付|付款金额|支付金额|交易金额|退款金额|收款金额/;
+    const excluded = /订单号|流水号|交易单号|参考号|银行卡|信用卡|余额|积分|原价|优惠|立减|减免|手续费|支付时间|付款时间|交易时间/;
+    for (const [i,line] of lines.entries()) {
+      if (excluded.test(line) && !payment.test(line)) continue;
+      const label = payment.test(line) || payment.test(lines[i-1] || '') && !/\d/.test(lines[i-1]);
+      const amounts = line.matchAll(/(?:¥\s*)?[+-]?\s*\d+(?:,\d{3})*(?:\s*\.\s*\d{1,2})?(?![\d.,-])/g);
+      for (const match of amounts) {
+        const raw = match[0].trim();
+        const hasCurrency = raw.includes('¥') || /元$/.test(line);
+        const isolated = line === raw;
+        if (!label && !hasCurrency && !(isolated && raw.includes('.'))) continue;
+        if (/\d+[:/-]\d/.test(line) || (hasCurrency && !raw.includes('¥') && !isolated && !label)) continue;
+        const cents = centsFrom(raw.replace(/[¥+-]/g,''));
+        if (!cents) continue;
+        const score = (label ? 7 : 0) + (hasCurrency ? 5 : 0) + (isolated ? 3 : 0) + (raw.includes('.') ? 1 : 0);
+        values.set(cents, Math.max(score, values.get(cents) || 0));
+      }
+    }
+    const amounts = [...values].sort((a,b) => b[1]-a[1]).slice(0,4);
+    const best = amounts[0];
+    const auto = best && (best[1] >= 5 || amounts.length === 1) && (!amounts[1] || best[1]-amounts[1][1] >= 2) ? best[0] : null;
+    const merchant = lines.map(line => line.match(/^(?:商户名称|商户全称|收款方|收款商户|商家名称|付款给)\s*[:：]?\s*(.{2,60})$/)).find(Boolean)?.[1] || '';
+    const dateMatch = lines.map(line => line.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/)).find(Boolean);
+    const date = dateMatch ? `${dateMatch[1]}-${dateMatch[2].padStart(2,'0')}-${dateMatch[3].padStart(2,'0')}` : '';
+    return {auto, candidates:amounts.map(([cents])=>cents), merchant, date, refund:lines.some(line=>/退款成功|已退款|退款金额/.test(line))};
+  }
+
+  async function prepareImage(file) {
+    const img = new Image();
+    img.src = photoUrl;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1900 / Math.max(img.naturalWidth, img.naturalHeight));
+    canvas.width = Math.max(1, Math.round(img.naturalWidth*scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight*scale));
+    const ctx = canvas.getContext('2d', {alpha:false});
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
+
+  function getOCRWorker() {
+    if (!ocrWorker) ocrWorker = (async () => {
+      const assets = new URL('./ocr/', document.baseURI);
+      if (!globalThis.Tesseract) await new Promise((resolve,reject) => {
+        const script = document.createElement('script');
+        script.src = new URL('tesseract.min.js', assets);
+        script.onload = resolve;
+        script.onerror = () => {script.remove(); reject(new Error('OCR failed to load'));};
+        document.head.append(script);
+      });
+      return Tesseract.createWorker(['chi_sim','eng'], 1, {
+        workerPath:new URL('worker.min.js',assets).href,
+        corePath:new URL('core/',assets).href,
+        langPath:new URL('lang',assets).href,
+        workerBlobURL:false,
+        logger:progress => {
+          if (revision !== progressRevision) return;
+          const text = progress.status === 'recognizing text'
+            ? `正在识别截图 ${Math.round(progress.progress*100)}%`
+            : '正在准备识别，首次使用需要加载识别资源。';
+          message(ocrStatus, text);
+        }
+      });
+    })().catch(error => {ocrWorker = undefined; throw error;});
+    return ocrWorker;
+  }
+
+  imageInput.addEventListener('change', async () => {
+    const file = imageInput.files[0];
+    imageInput.value = '';
+    if (!file || busy) return;
+    showForm(undefined, false);
+    const run = revision;
+    progressRevision = run;
+    const selectedDate = entryDate.value;
+    if (file.size > 20*1024*1024) {
+      message(ocrStatus, '这张图片超过 20 MB，请选用较小的截图，或手动填写。', true);
+      return;
+    }
+    busy = true;
+    selectImage.disabled = true;
+    photoUrl = URL.createObjectURL(file);
+    photo.src = photoUrl;
+    receipt.hidden = false;
+    message(ocrStatus, '正在读取付款截图。');
+    let timeout;
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      if (run !== revision) return;
+      const hash = Array.from(new Uint8Array(digest), byte=>byte.toString(16).padStart(2,'0')).join('');
+      const duplicate = await transact('readonly', store=>store.index('receiptHash').get(hash));
+      if (run !== revision) return;
+      if (duplicate) {
+        viewDate.value = duplicate.day;
+        showForm(duplicate, false);
+        render();
+        message(ocrStatus, '这张截图已经记过，下面是原账目。');
+        return;
+      }
+      receiptHash = hash;
+      const canvas = await prepareImage(file);
+      const recognize = async () => {
+        const worker = await getOCRWorker();
+        await worker.setParameters({tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT});
+        return worker.recognize(canvas);
+      };
+      const result = await Promise.race([recognize(), new Promise((_,reject) => {
+        timeout = setTimeout(()=>reject(new Error('OCR timeout')), 65000);
+      })]);
+      if (run !== revision) return;
+      const parsed = parseReceipt(result.data.text);
+      if (parsed.auto && !amount.value.trim()) amount.value = (parsed.auto/100).toFixed(2);
+      if (!note.value.trim()) note.value = parsed.merchant.slice(0,100);
+      if (permittedDates.has(parsed.date) && entryDate.value === selectedDate) entryDate.value = parsed.date;
+      if (parsed.refund) kind.value = 'refund';
+      for (const cents of parsed.candidates) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = money(cents);
+        button.addEventListener('click', () => {amount.value = (cents/100).toFixed(2); amount.setCustomValidity('');});
+        suggestions.append(button);
+      }
+      suggestions.hidden = !parsed.candidates.length;
+      message(ocrStatus, parsed.auto ? '已识别金额，请核对后保存。' : parsed.candidates.length ? '识别出多个可能金额，请选一个或手动填写。' : '没有找到清晰的金额，请手动填写。');
+    } catch (error) {
+      if (error?.message === 'OCR timeout') {
+        ocrWorker?.then(worker=>worker.terminate()).catch(()=>{});
+        ocrWorker = undefined;
+      }
+      if (run === revision) message(ocrStatus, '截图暂时无法识别。可以手动填写，或重选 PNG / JPG 截图。', true);
+    } finally {
+      clearTimeout(timeout);
+      if (progressRevision === run) progressRevision = 0;
+      busy = false;
+      selectImage.disabled = false;
+    }
+  });
+
+  const csvCell = value => {
+    const text = String(value ?? '');
+    const safe = /^\s*[=+\-@\t\r\n]/.test(text) ? "'"+text : text;
+    return '"'+safe.replace(/"/g,'""')+'"';
+  };
+  byId('ledger-export').addEventListener('click', () => {
+    const header = ['日期','类别','类型','金额（元）','商户或备注'].map(csvCell).join(',');
+    const rows = [...entries].sort((a,b)=>a.day.localeCompare(b.day)||a.created-b.created).map(entry => {
+      const base = [entry.day,entry.category,entry.kind === 'refund'?'退款':'支出'].map(csvCell);
+      return [...base,(entry.cents/100).toFixed(2),csvCell(entry.note)].join(',');
+    });
+    const file = new Blob(['\ufeff', [header,...rows].join('\r\n')], {type:'text/csv;charset=utf-8'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = '青甘环线旅行记账.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href), 1000);
+  });
+
+  byId('expense-shortcut').addEventListener('click', async () => {
+    const dayNumber = Number(document.querySelector('#day-nav [aria-pressed="true"]')?.dataset.day);
+    if (dayNumber) viewDate.value = trip.days[dayNumber-1].date;
+    setView(dayNumber ? 'daily' : 'trip');
+    message(messages, '');
+    dialog.showModal();
+    try { await refresh(); }
+    catch { message(messages, '当前浏览器无法读取账目。请允许网站存储后重试。', true); }
+  });
+  byId('ledger-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', closeForm);
+  byId('ledger-daily-tab').addEventListener('click', () => setView('daily'));
+  byId('ledger-trip-tab').addEventListener('click', () => setView('trip'));
+  byId('ledger-manual').addEventListener('click', () => showForm());
+  byId('ledger-cancel').addEventListener('click', closeForm);
+  viewDate.addEventListener('change', () => {closeForm(); render();});
+  amount.addEventListener('input', () => amount.setCustomValidity(''));
+  selectImage.addEventListener('click', () => imageInput.click());
+  window.addEventListener('focus', () => {
+    if (dialog.open) refresh().catch(() => {});
+  });
+})();
