@@ -763,13 +763,17 @@ p,h1,h2,h3,dl,dd{margin:0}
 .book-foot dd{font-size:12px;font-weight:780;color:var(--ink)}
 .book-foot p{margin-top:5px}
 .map-pane{grid-area:map;min-width:0;min-height:0;position:relative;background:#dee6e4}
-#map{width:100%;height:100%;background:#d5e0df}
+#map{width:100%;height:100%;background:#d6e3e5}
 .map-top{position:absolute;z-index:800;top:10px;right:10px;max-width:calc(100% - 61px);display:flex;gap:6px;align-items:start;flex-wrap:wrap;justify-content:end}
-.map-top button{border:1px solid #cdd4cc;background:#fff;padding:6px 10px;border-radius:6px;color:#32473d;font-size:12px;font-weight:740;box-shadow:0 1px 5px #24362f16}
-.map-top button:hover{background:#eef5ef}
+.map-top button,.map-top select{border:1px solid #cdd4cc;background:#fff;padding:6px 10px;border-radius:6px;color:#32473d;font:inherit;font-size:12px;font-weight:740;box-shadow:0 1px 5px #24362f16;min-height:32px}
+.map-top select{cursor:pointer}
+.map-top button:hover,.map-top select:hover{background:#eef5ef}
 .map-top button[aria-pressed=true]{background:#264e41;color:#fff;border-color:#264e41}
-.map-status{position:absolute;z-index:799;top:7px;left:49px;width:max-content;max-width:calc(100% - 185px);padding:6px 8px;border-radius:5px;background:#fffaf0;color:#6a4f20;box-shadow:0 1px 6px #39453920;font-size:11px}
+.map-status{position:absolute;z-index:799;top:51px;right:10px;width:max-content;max-width:calc(100% - 61px);padding:6px 8px;border-radius:5px;background:#fffaf0;color:#6a4f20;box-shadow:0 1px 6px #39453920;font-size:11px}
 .map-status[hidden]{display:none}
+.terrain-label{pointer-events:none;white-space:nowrap;text-align:center;color:#595e53;font:650 11px/1.3 system-ui,sans-serif;letter-spacing:.18em;text-shadow:0 1px 2px #fffdf7,0 -1px 2px #fffdf7}
+.terrain-label span{display:inline-block;transform:translate(-50%,-50%)}
+.terrain-label.water{color:#3b6372;letter-spacing:.09em}
 .map-legend{z-index:800;position:absolute;right:10px;bottom:30px;display:grid;gap:5px;background:#fffffff0;border:1px solid #d4dbd6;border-radius:7px;box-shadow:0 2px 7px #263d3220;padding:8px 10px;color:#253632;font-size:11.5px;pointer-events:none}
 .map-legend div{display:flex;align-items:center;gap:7px}
 .map-legend i{width:9px;height:9px;border-radius:50%;background:var(--phase);display:inline-block}
@@ -840,7 +844,8 @@ p,h1,h2,h3,dl,dd{margin:0}
  .map-legend:not(.is-visible){display:none}
  .map-legend i{width:7px;height:7px}
  .map-top{top:7px;right:7px}
- .map-top button{padding:4px 8px;min-height:40px}
+ .map-top button,.map-top select{padding:4px 8px;min-height:40px}
+ .terrain-label{font-size:10px;letter-spacing:.08em}
  .map-status{position:static;width:auto;max-width:none;border-radius:0;padding:4px 16px;box-shadow:none;font-size:11px}
  .leaflet-container .leaflet-control-zoom a{width:36px;height:38px;line-height:38px}
  .leaflet-container .leaflet-control-scale{margin-bottom:40px}
@@ -898,9 +903,14 @@ p,h1,h2,h3,dl,dd{margin:0}
  <section class="map-pane" id="map-pane" aria-label="可缩放的自驾路线地图">
   <div class="map-stage" id="map-stage">
    <div id="map" aria-label="青甘自驾路线地图"></div>
-  <div class="map-top" role="group" aria-label="地图范围">
+  <div class="map-top" role="group" aria-label="地图范围和底图">
    <button type="button" id="map-all" aria-pressed="true">全程</button>
    <button type="button" id="map-loop" aria-pressed="false">青甘段</button>
+   <select id="map-basemap" aria-label="切换地图底图">
+    <option value="relief">地形图</option>
+    <option value="roads">道路图</option>
+    <option value="satellite">卫星图</option>
+   </select>
   </div>
   <div class="map-legend" id="map-legend" aria-label="地图图例">
    <div class="out"><i></i>去程 D1–2</div>
@@ -917,7 +927,7 @@ p,h1,h2,h3,dl,dd{margin:0}
    <button type="button" id="map-legend-toggle" aria-expanded="false" aria-controls="map-legend">地图图例</button>
    <button type="button" id="map-expand" aria-expanded="false" aria-controls="map-stage">展开地图</button>
   </div>
-  <p class="map-status" id="map-status" role="status" hidden>地形道路底图暂未加载，路线和路书仍可查看。</p>
+  <p class="map-status" id="map-status" role="status" hidden></p>
  </section>
 </main>
 <dialog class="travel-ledger" id="travel-ledger" aria-labelledby="ledger-title">
@@ -1015,6 +1025,7 @@ const legendButton=document.getElementById('map-legend-toggle');
 const legend=document.getElementById('map-legend');
 const fullButton=document.getElementById('map-all');
 const loopButton=document.getElementById('map-loop');
+const basemapSelect=document.getElementById('map-basemap');
 const amount=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
 const coord=id=>[places[id][2],places[id][1]];
 const state={day:0,scope:'all',leg:null};
@@ -1057,16 +1068,97 @@ map.createPane('baseFallback');
 map.getPane('baseFallback').style.zIndex='180';
 L.polygon(fallback.land.map(poly=>poly.map(r=>r.map(([lo,la])=>[la,lo]))),{pane:'baseFallback',fillColor:'#f0eee3',fillOpacity:1,stroke:false,interactive:false}).addTo(map);
 L.polygon(fallback.lakes.map(poly=>poly.map(r=>r.map(([lo,la])=>[la,lo]))),{pane:'baseFallback',fillColor:'#b9d7dc',fillOpacity:1,stroke:false,interactive:false}).addTo(map);
-const esri='https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
-const tiles=L.tileLayer(esri,{maxNativeZoom:16,maxZoom:16,attribution:'<a href="https://www.arcgis.com/home/item.html?id=6e850093c837475e8c23d905ac43b7d0" target="_blank" rel="noopener">Esri</a> · HERE, Garmin, USGS, Intermap, increment P Corp., GEBCO, OpenStreetMap contributors'});
-let loadedTile=false;
-tiles.on('loading',()=>{loadedTile=false;});
-tiles.on('tileload',()=>{loadedTile=true;live.hidden=true;});
-tiles.on('tileerror',()=>{if(!loadedTile) live.hidden=false;});
-if(navigator.onLine) tiles.addTo(map);
-else live.hidden=false;
-addEventListener('online',()=>{if(!map.hasLayer(tiles)) tiles.addTo(map);else tiles.redraw();});
-addEventListener('offline',()=>{loadedTile=false;live.hidden=false;});
+map.createPane('baseTerrain').style.zIndex='190';
+map.createPane('terrainLabels').style.zIndex='380';
+const terrain=L.imageOverlay('./terrain-qinggan.webp',[[12,68],[57,142]],{pane:'baseTerrain',interactive:false,alt:''});
+const terrainLabels=L.layerGroup();
+for(const [name,position,kind] of [
+ ['河西走廊',[40.1,100.7],''],['祁连山脉',[38.6,98.9],''],['柴达木盆地',[36.2,94.3],''],
+ ['青海湖',[36.89,100.15],'water'],['秦岭',[33.93,107.4],''],
+]){
+ const icon=L.divIcon({className:`terrain-label ${kind}`,html:`<span>${name}</span>`,iconSize:[0,0]});
+ L.marker(position,{icon,pane:'terrainLabels',interactive:false,keyboard:false}).addTo(terrainLabels);
+}
+const esri='https://server.arcgisonline.com/ArcGIS/rest/services/';
+const roadCredits='<a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer" target="_blank" rel="noopener">Esri · World Topographic Map</a> · HERE, Garmin, USGS, OpenStreetMap 等';
+const satelliteCredits='<a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer" target="_blank" rel="noopener">Esri · World Imagery</a> · Vantor, Earthstar Geographics, GIS User Community';
+const basemapLayers={
+ roads:L.tileLayer(`${esri}World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,{maxZoom:16,attribution:roadCredits}),
+ satellite:L.tileLayer(`${esri}World_Imagery/MapServer/tile/{z}/{y}/{x}`,{maxZoom:16,attribution:satelliteCredits}),
+};
+const basemapPreference='qinggan-roadbook-basemap';
+let selectedTiles=null;
+let tilesVisible=false;
+let terrainFailed=false;
+let tileTimeout=0;
+
+function syncBasemap(){
+ const pending=selectedTiles && !tilesVisible;
+ const showLabels=(!selectedTiles || !tilesVisible) && map.getZoom()>=5.5 && map.getZoom()<9;
+ if(showLabels) terrainLabels.addTo(map);
+ else terrainLabels.remove();
+ const fallbackNotice=pending && !tileTimeout;
+ live.hidden=!(fallbackNotice || (terrainFailed && !tilesVisible));
+ const baseName=basemapSelect.selectedOptions[0].textContent;
+ live.textContent=terrainFailed
+  ? '底图暂未加载，路线和路书仍可查看。'
+  : `${baseName}暂未加载，已显示地形图。`;
+}
+
+function waitForTiles(){
+ clearTimeout(tileTimeout);
+ tileTimeout=setTimeout(()=>{
+  tileTimeout=0;
+  syncBasemap();
+ },4500);
+}
+
+for(const tiles of Object.values(basemapLayers)){
+ tiles.on('loading',()=>{if(tiles===selectedTiles && !tilesVisible) waitForTiles();});
+ tiles.on('tileload',()=>{
+  if(tiles!==selectedTiles || tilesVisible) return;
+  tilesVisible=true;
+  clearTimeout(tileTimeout);
+  tileTimeout=0;
+  syncBasemap();
+ });
+ tiles.on('load',()=>{
+  if(tiles!==selectedTiles || tilesVisible) return;
+  clearTimeout(tileTimeout);
+  tileTimeout=0;
+  syncBasemap();
+ });
+}
+
+function setBasemap(value){
+ selectedTiles?.remove();
+ selectedTiles=Object.hasOwn(basemapLayers,value)?basemapLayers[value]:null;
+ basemapSelect.value=selectedTiles?value:'relief';
+ tilesVisible=false;
+ clearTimeout(tileTimeout);
+ tileTimeout=0;
+ if(selectedTiles && navigator.onLine){
+  waitForTiles();
+  selectedTiles.addTo(map);
+ }
+ syncBasemap();
+}
+
+terrain.on('load error',event=>{
+ terrainFailed=event.type==='error';
+ syncBasemap();
+});
+terrain.addTo(map);
+let savedBasemap='relief';
+try{savedBasemap=localStorage.getItem(basemapPreference)||savedBasemap;}catch{}
+setBasemap(savedBasemap);
+basemapSelect.addEventListener('change',()=>{
+ setBasemap(basemapSelect.value);
+ try{localStorage.setItem(basemapPreference,basemapSelect.value);}catch{}
+});
+map.on('zoomend',syncBasemap);
+addEventListener('online',()=>{if(selectedTiles && !tilesVisible) setBasemap(basemapSelect.value);});
+addEventListener('offline',()=>{if(selectedTiles && !tilesVisible) setBasemap(basemapSelect.value);});
 map.attributionControl.setPrefix(false);
 map.attributionControl.addAttribution('<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">路线 OSRM</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">地图纠错</a>');
 L.control.scale({position:'bottomleft',imperial:false,maxWidth:105}).addTo(map);
