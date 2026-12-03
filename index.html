@@ -1254,12 +1254,12 @@ function mapView(){
  const day=days[state.day-1];
  if(day && state.scope==='day'){
   const bounds=state.leg===null?dayBounds(day):L.latLngBounds(legPath(day,state.leg));
-  map.fitBounds(bounds,{paddingTopLeft:mobile.matches?[35,39]:[48,44],paddingBottomRight:mobile.matches?[44,45]:[98,49],maxZoom:day.id===6?12:10,animate:false});
+  map.fitBounds(bounds,{paddingTopLeft:mobile.matches?[35,39]:[48,44],paddingBottomRight:mobile.matches?[44,45]:[146,49],maxZoom:day.id===6?12:10,animate:false});
   return;
  }
  const ids=state.scope==='loop'?nearbyPins:mainPins;
  const bounds=L.latLngBounds(ids.map(coord));
- map.fitBounds(bounds,{paddingTopLeft:[mobile.matches?22:62,45],paddingBottomRight:[mobile.matches?28:86,46],maxZoom:8,animate:false});
+ map.fitBounds(bounds,{paddingTopLeft:[mobile.matches?22:62,45],paddingBottomRight:[mobile.matches?28:146,46],maxZoom:8,animate:false});
 }
 function syncMapGestures(){
  const canPan=!mobile.matches||mapPane.classList.contains('map-expanded');
