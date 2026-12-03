@@ -2,6 +2,7 @@
 
 (() => {
   const trip = JSON.parse(document.getElementById('trip-data').textContent);
+  const ledgerDays = trip.arrival ? [...trip.days, trip.arrival] : trip.days;
   const byId = id => document.getElementById(id);
   const dialog = byId('travel-ledger');
   const form = byId('ledger-form');
@@ -19,7 +20,7 @@
   const receipt = byId('ledger-receipt');
   const photo = byId('ledger-thumbnail');
   const categories = ['餐饮', '住宿', '加油／充电', '过路／停车', '门票／景交', '购物', '其他'];
-  const permittedDates = new Set(trip.days.map(day => day.date));
+  const permittedDates = new Set(ledgerDays.map(day => day.date));
   const currency = new Intl.NumberFormat('zh-CN', {style:'currency', currency:'CNY'});
   const money = cents => currency.format(cents / 100);
   let entries = [];
@@ -32,8 +33,8 @@
   let progressRevision = 0;
   let busy = false;
 
-  for (const day of trip.days) {
-    const label = `D${day.id} · ${day.short} · ${day.shortTitle}`;
+  for (const day of ledgerDays) {
+    const label = day.id ? `D${day.id} · ${day.short} · ${day.shortTitle}` : `${day.short} · ${day.shortTitle}`;
     viewDate.add(new Option(label, day.date));
     entryDate.add(new Option(label, day.date));
   }
@@ -102,7 +103,7 @@
     byId('ledger-day-total').textContent = money(net(daily));
     byId('ledger-trip-total').textContent = money(spending - refunds);
     byId('ledger-trip-breakdown').textContent = `${entries.length} 笔 · 支出 ${money(spending)} · 退款 ${money(refunds)}`;
-    renderStats(byId('ledger-by-day'), trip.days.map(day => [day.short, net(entries.filter(item => item.day === day.date))]));
+    renderStats(byId('ledger-by-day'), ledgerDays.map(day => [day.short, net(entries.filter(item => item.day === day.date))]));
     renderStats(byId('ledger-by-category'), categories.map(name => [name, net(entries.filter(item => item.category === name))]));
     byId('ledger-export').disabled = !entries.length;
     byId('ledger-empty').hidden = Boolean(daily.length);
