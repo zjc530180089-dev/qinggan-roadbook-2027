@@ -1,0 +1,5 @@
+name = "qinggan-amap-proxy"
+main = "amap-proxy.mjs"
+compatibility_date = "2026-12-03"
+workers_dev = true
+preview_urls = false

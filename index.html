@@ -763,7 +763,11 @@ p,h1,h2,h3,dl,dd{margin:0}
 .book-foot dd{font-size:12px;font-weight:780;color:var(--ink)}
 .book-foot p{margin-top:5px}
 .map-pane{grid-area:map;min-width:0;min-height:0;position:relative;background:#dee6e4}
-#map{width:100%;height:100%;background:#d6e3e5}
+#map{width:100%;height:100%;background:#d6e3e5;z-index:1}
+#amap-basemap{position:absolute;inset:0;z-index:0;isolation:isolate;pointer-events:none}
+#map.has-amap{background:transparent}
+#map.has-amap .leaflet-baseFallback-pane,#map.has-amap .leaflet-baseTerrain-pane{visibility:hidden}
+#map.has-amap .leaflet-control-scale{margin-bottom:24px}
 .map-top{position:absolute;z-index:800;top:10px;right:10px;max-width:calc(100% - 61px);display:flex;gap:6px;align-items:start;flex-wrap:wrap;justify-content:end}
 .map-top button,.map-top select{border:1px solid #cdd4cc;background:#fff;padding:6px 10px;border-radius:6px;color:#32473d;font:inherit;font-size:12px;font-weight:740;box-shadow:0 1px 5px #24362f16;min-height:32px}
 .map-top select{cursor:pointer}
@@ -849,6 +853,7 @@ p,h1,h2,h3,dl,dd{margin:0}
  .map-status{position:static;width:auto;max-width:none;border-radius:0;padding:4px 16px;box-shadow:none;font-size:11px}
  .leaflet-container .leaflet-control-zoom a{width:36px;height:38px;line-height:38px}
  .leaflet-container .leaflet-control-scale{margin-bottom:40px}
+ #map.has-amap .leaflet-control-scale{margin-bottom:40px}
  .leaflet-tooltip.poi-label.overview-minor{display:none}
  .leaflet-tooltip.poi-label.leaflet-interactive{cursor:pointer}
  @media(max-height:500px){
@@ -864,6 +869,7 @@ p,h1,h2,h3,dl,dd{margin:0}
 </style>
 <link rel="stylesheet" href="./ledger.css">
 <script src="./ledger.js" defer></script>
+<script src="./amap-basemap.js"></script>
 </head>
 <body>
 <main class="workspace">
@@ -902,6 +908,7 @@ p,h1,h2,h3,dl,dd{margin:0}
  </aside>
  <section class="map-pane" id="map-pane" aria-label="可缩放的自驾路线地图">
   <div class="map-stage" id="map-stage">
+   <div id="amap-basemap" hidden></div>
    <div id="map" aria-label="青甘自驾路线地图"></div>
   <div class="map-top" role="group" aria-label="地图范围和底图">
    <button type="button" id="map-all" aria-pressed="true">全程</button>
@@ -1064,6 +1071,11 @@ function amapRoute(day,index){
 }
 
 const map=L.map('map',{zoomControl:true,preferCanvas:false,minZoom:3,maxZoom:16,zoomSnap:.5,scrollWheelZoom:true}).setView([35.8,106.2],5);
+const amapBasemapConfig={"key":"019da6d31583c69cc46d822099d681b6","serviceHost":"https://qinggan-amap-proxy.zjc530180089.workers.dev/_AMapService"};
+const amapBasemap=amapBasemapConfig.key && amapBasemapConfig.serviceHost
+ ? createAmapBasemap(map,document.getElementById('amap-basemap'),amapBasemapConfig,onAmapState)
+ : null;
+if(amapBasemap) basemapSelect.prepend(new Option('高德草色青','amap'));
 map.createPane('baseFallback');
 map.getPane('baseFallback').style.zIndex='180';
 L.polygon(fallback.land.map(poly=>poly.map(r=>r.map(([lo,la])=>[la,lo]))),{pane:'baseFallback',fillColor:'#f0eee3',fillOpacity:1,stroke:false,interactive:false}).addTo(map);
@@ -1086,19 +1098,29 @@ const basemapLayers={
  roads:L.tileLayer(`${esri}World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,{maxZoom:16,attribution:roadCredits}),
  satellite:L.tileLayer(`${esri}World_Imagery/MapServer/tile/{z}/{y}/{x}`,{maxZoom:16,attribution:satelliteCredits}),
 };
-const basemapPreference='qinggan-roadbook-basemap';
+const basemapPreference='qinggan-roadbook-basemap-v2';
 let selectedTiles=null;
 let tilesVisible=false;
 let terrainFailed=false;
 let tileTimeout=0;
+let amapState='idle';
+
+function onAmapState(next){
+ const showing=next==='ready';
+ const wasShowing=amapState==='ready';
+ amapState=next;
+ map.getContainer().classList.toggle('has-amap',showing);
+ if(showing!==wasShowing) paintMap();
+ syncBasemap();
+}
 
 function syncBasemap(){
  const pending=selectedTiles && !tilesVisible;
- const showLabels=(!selectedTiles || !tilesVisible) && map.getZoom()>=5.5 && map.getZoom()<9;
+ const showLabels=(!selectedTiles || !tilesVisible) && amapState!=='ready' && map.getZoom()>=5.5 && map.getZoom()<9;
  if(showLabels) terrainLabels.addTo(map);
  else terrainLabels.remove();
  const fallbackNotice=pending && !tileTimeout;
- live.hidden=!(fallbackNotice || (terrainFailed && !tilesVisible));
+ live.hidden=!(fallbackNotice || amapState==='failed' || (terrainFailed && !tilesVisible && amapState!=='ready'));
  const baseName=basemapSelect.selectedOptions[0].textContent;
  live.textContent=terrainFailed
   ? '底图暂未加载，路线和路书仍可查看。'
@@ -1131,9 +1153,10 @@ for(const tiles of Object.values(basemapLayers)){
 }
 
 function setBasemap(value){
+ if(value!=='amap') amapBasemap?.hide();
  selectedTiles?.remove();
  selectedTiles=Object.hasOwn(basemapLayers,value)?basemapLayers[value]:null;
- basemapSelect.value=selectedTiles?value:'relief';
+ basemapSelect.value=selectedTiles || (value==='amap' && amapBasemap)?value:'relief';
  tilesVisible=false;
  clearTimeout(tileTimeout);
  tileTimeout=0;
@@ -1141,6 +1164,7 @@ function setBasemap(value){
   waitForTiles();
   selectedTiles.addTo(map);
  }
+ if(basemapSelect.value==='amap') amapBasemap.show();
  syncBasemap();
 }
 
@@ -1149,16 +1173,13 @@ terrain.on('load error',event=>{
  syncBasemap();
 });
 terrain.addTo(map);
-let savedBasemap='relief';
-try{savedBasemap=localStorage.getItem(basemapPreference)||savedBasemap;}catch{}
-setBasemap(savedBasemap);
 basemapSelect.addEventListener('change',()=>{
  setBasemap(basemapSelect.value);
  try{localStorage.setItem(basemapPreference,basemapSelect.value);}catch{}
 });
 map.on('zoomend',syncBasemap);
-addEventListener('online',()=>{if(selectedTiles && !tilesVisible) setBasemap(basemapSelect.value);});
-addEventListener('offline',()=>{if(selectedTiles && !tilesVisible) setBasemap(basemapSelect.value);});
+addEventListener('online',()=>{if((selectedTiles && !tilesVisible)||amapState==='failed') setBasemap(basemapSelect.value);});
+addEventListener('offline',()=>{if((selectedTiles && !tilesVisible)||amapState==='loading') setBasemap(basemapSelect.value);});
 map.attributionControl.setPrefix(false);
 map.attributionControl.addAttribution('<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">路线 OSRM</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">地图纠错</a>');
 L.control.scale({position:'bottomleft',imperial:false,maxWidth:105}).addTo(map);
@@ -1264,7 +1285,8 @@ function drawLeg(day,index,muted){
  const active=state.day===day.id&&!muted;
  const selected=active&&state.leg===index;
  const weight=selected?8:active?6:4.5;
- const coords=legPath(day,index);
+ const path=legPath(day,index);
+ const coords=amapState==='ready'?amapBasemap.projectPath(path):path;
  const opacity=muted?.34:.95;
  const color=aligned?colors[day.phase]:colors.skip;
  const dashArray=!aligned?'5 6':day.phase==='back'&&state.scope==='all'?'14 5':undefined;
@@ -1294,7 +1316,8 @@ function drawPin(id,major,selected){
  const styleClass=(first||last?' journey-endpoint':'')+(both?' journey-overview':'')+(major?'':' secondary');
  const icon=L.divIcon({className:'',html:`<span class="map-pin${styleClass}" style="--pin:${color}">${major?escapeHTML(mark):''}</span>`,iconSize:[iconSizeX,iconSize],iconAnchor:[iconSizeX/2,iconSize/2]});
  const role=first&&last?'起终点':first?'起点':last?'终点':both?'全程起终点':'';
- const marker=L.marker(coord(id),{icon,title:role?`${name} · ${role}`:name,alt:name,keyboard:true,zIndexOffset:first||last?350:major?180:20}).addTo(markerLayer);
+ const markerPosition=coord(id);
+ const marker=L.marker(amapState==='ready'?amapBasemap.projectPoint(markerPosition):markerPosition,{icon,title:role?`${name} · ${role}`:name,alt:name,keyboard:true,zIndexOffset:first||last?350:major?180:20}).addTo(markerLayer);
  const dir=labelDir[id]||'right';
  const n=iconSize/2+3;
  const offset=dir==='left'?[-n,0]:dir==='right'?[n,0]:dir==='top'?[0,-n]:[0,n];
@@ -1471,6 +1494,9 @@ mobile.addEventListener('change',()=>{
 });
 syncMapGestures();
 readHash();
+let savedBasemap=amapBasemap?'amap':'relief';
+try{savedBasemap=localStorage.getItem(basemapPreference)||savedBasemap;}catch{}
+setBasemap(savedBasemap);
 </script>
 </body>
 </html>
