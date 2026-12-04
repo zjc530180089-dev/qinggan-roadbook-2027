@@ -979,7 +979,8 @@ body:has(.scene-dialog[open]){overflow:hidden}
  </header>
  <div class="scene-body">
   <ol class="version-list">
-   <li><time datetime="2026-12-04">2026/12/04 · 本次更新</time><h3>道路标注与长途换驾</h3><p>地图新增高速、国道等道路标识，标注去返程换驾与补给点，并按芜湖长江二桥更新绕行。加入版本概览。</p></li>
+   <li><time datetime="2026-12-04">2026/12/04 · 本次更新</time><h3>精简路段卡片</h3><p>卡片保留道路类型。具体道路名称和编号集中在地图路线标注上。</p></li>
+   <li><time datetime="2026-12-04">2026/12/04</time><h3>道路标注与长途换驾</h3><p>地图新增高速、国道等道路标识，标注去返程换驾与补给点，并按芜湖长江二桥更新绕行。加入版本概览。</p></li>
    <li><time datetime="2026-12-04">2026/12/04</time><h3>住宿和杭州起终点</h3><p>录入七家暂用酒店并按酒店地址重算车程。杭州起终点统一到绿汀春晓东门。</p></li>
    <li><time datetime="2026-12-04">2026/12/04</time><h3>景区信息移进路段</h3><p>在路段卡片上点景区名即可查看门票、预约渠道、照片与介绍。移除小红书原帖及旧费用。</p></li>
    <li><time datetime="2026-12-04">2026/12/04</time><h3>补充参考开车时间和莫高窟信息</h3><p>增加逐段和每日纯驾驶时间。地图标记莫高窟实体窟区，保留参观检票与接驳说明。</p></li>
@@ -1908,9 +1909,8 @@ function dayHTML(day){
    const [m,...detail]=mode.split(' · ');
    const info=detail.join(' · ');
    const roadData=driveInfo.roads[day.id][i];
-   const roadNames=roadData.labels.map(([,name])=>name).filter(Boolean);
    const time=driveTime(minutes);
-   return `<li class="leg-card"><button type="button" class="leg-button" data-leg="${i}" aria-pressed="${i===state.leg}"><span><span class="leg-km">${k===null?'里程未记':amount(k)+' km'}</span>${time?`<span class="leg-duration">${time}</span>`:''}<span class="leg-mode">${escapeHTML(info?m:'交通未记')}</span></span><span><strong class="leg-title">${escapeHTML(a)} → ${escapeHTML(b)}${nightLegs.includes(i)?nightBadge(nightKind):''}</strong><span class="leg-detail">${escapeHTML(info||mode)}</span><span class="road-types">${escapeHTML(roadData.summary)}${roadNames.length?' · '+escapeHTML(roadNames.join('、')):''}</span></span></button><div class="leg-tools">${legSceneButtons(day,i)}${amapRoute(day,i)}</div></li>`;
+   return `<li class="leg-card"><button type="button" class="leg-button" data-leg="${i}" aria-pressed="${i===state.leg}"><span><span class="leg-km">${k===null?'里程未记':amount(k)+' km'}</span>${time?`<span class="leg-duration">${time}</span>`:''}<span class="leg-mode">${escapeHTML(info?m:'交通未记')}</span></span><span><strong class="leg-title">${escapeHTML(a)} → ${escapeHTML(b)}${nightLegs.includes(i)?nightBadge(nightKind):''}</strong><span class="leg-detail">${escapeHTML(info||mode)}</span><span class="road-types">${escapeHTML(roadData.summary)}</span></span></button><div class="leg-tools">${legSceneButtons(day,i)}${amapRoute(day,i)}</div></li>`;
   }).join('')}</ul>
   <p class="route-note">参考车程只计开车时间。${day.stops.some(id=>amap.stops[id][3])?'高德中的市区参考点可改为实际出发地或住宿地址。':''}</p>
   ${renderServices(day)}
