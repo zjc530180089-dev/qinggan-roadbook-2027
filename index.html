@@ -800,9 +800,10 @@ body:has(.scene-dialog[open]){overflow:hidden}
 .map-top select{cursor:pointer}
 .map-version-row{flex-basis:100%;display:flex;justify-content:flex-end}
 .version-list{list-style:none;margin:0;padding:0}
-.version-list li{border-top:1px solid var(--line);padding:10px 0}
-.version-list li:first-child{border-top:0;padding-top:0}
-.version-list time{display:block;color:var(--green);font-size:12px;margin-bottom:3px}
+.version-list>li{border-top:1px solid var(--line);padding:12px 0}
+.version-list>li:first-child{border-top:0;padding-top:0}
+.version-list time{display:block;color:var(--green)}
+.version-entries{list-style:none;display:grid;gap:9px;margin:8px 0 0;padding:0 0 0 10px;border-left:2px solid var(--line)}
 .map-top button:hover,.map-top select:hover{background:#eef5ef}
 .map-top button[aria-pressed=true]{background:#264e41;color:#fff;border-color:#264e41}
 .map-status{position:absolute;z-index:799;top:51px;right:10px;width:max-content;max-width:calc(100% - 61px);padding:6px 8px;border-radius:5px;background:#fffaf0;color:#6a4f20;box-shadow:0 1px 6px #39453920;font-size:11px}
@@ -954,7 +955,7 @@ body:has(.scene-dialog[open]){overflow:hidden}
     <option value="roads">道路图</option>
     <option value="satellite">卫星图</option>
    </select>
-   <div class="map-version-row"><button type="button" id="map-versions" aria-haspopup="dialog" aria-controls="version-dialog">版本概览</button></div>
+   <div class="map-version-row"><button type="button" id="map-versions" aria-haspopup="dialog" aria-controls="version-dialog">版本日志</button></div>
   </div>
   <div class="map-legend" id="map-legend" aria-label="地图图例">
    <div class="out"><i></i>去程 D1–2</div>
@@ -977,20 +978,36 @@ body:has(.scene-dialog[open]){overflow:hidden}
 </main>
 <dialog class="scene-dialog" id="version-dialog" aria-labelledby="version-title">
  <header class="scene-head">
-  <h2 id="version-title">版本概览</h2>
-  <button class="scene-close" type="button" aria-label="关闭版本概览" autofocus>×</button>
+  <h2 id="version-title">版本日志</h2>
+  <button class="scene-close" type="button" aria-label="关闭版本日志" autofocus>×</button>
  </header>
  <div class="scene-body">
   <ol class="version-list">
-   <li><time datetime="2026-12-04">2026/12/04 · 本次更新</time><h3>地图标记与道路高亮</h3><p>合并重叠路段上的同名标记，点道路名可高亮对应路线。服务区改用「服1、服2」编号。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>精简路段卡片</h3><p>卡片保留道路类型。具体道路名称和编号集中在地图路线标注上。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>道路标注与长途换驾</h3><p>地图新增高速、国道等道路标识，标注去返程换驾与补给点，并按芜湖长江二桥更新绕行。加入版本概览。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>住宿和杭州起终点</h3><p>录入七家暂用酒店并按酒店地址重算车程。杭州起终点统一到绿汀春晓东门。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>景区信息移进路段</h3><p>在路段卡片上点景区名即可查看门票、预约渠道、照片与介绍。移除小红书原帖及旧费用。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>补充参考开车时间和莫高窟信息</h3><p>增加逐段和每日纯驾驶时间。地图标记莫高窟实体窟区，保留参观检票与接驳说明。</p></li>
-   <li><time datetime="2026-12-04">2026/12/04</time><h3>更新春节每日行程</h3><p>2 月 4 日杭州出发，天水过夜，西宁过除夕。更新敦煌西线、张掖和西安返程安排。</p></li>
-   <li><time datetime="2026-12-03">2026/12/03</time><h3>地图底图和路线显示</h3><p>加入高德草色青和可切换底图，调整起终点与图例的位置。</p></li>
-   <li><time datetime="2026-12-02">2026/12/02</time><h3>发布青甘自驾路书</h3><p>上线手机可用的路线、逐日行程、景点介绍和旅行记账。</p></li>
+   <li>
+    <h3><time datetime="2026-12-04">2026/12/04</time></h3>
+    <ul class="version-entries">
+     <li><h4>按日期整理版本日志</h4><p>同一天的更新并入同一个日期，各条改动仍可逐条查阅。</p></li>
+     <li><h4>地图标记与道路高亮</h4><p>合并重叠路段上的同名标记，点道路名可高亮对应路线。服务区改用「服1、服2」编号。</p></li>
+     <li><h4>精简路段卡片</h4><p>卡片保留道路类型。具体道路名称和编号集中在地图路线标注上。</p></li>
+     <li><h4>道路标注与长途换驾</h4><p>地图新增高速、国道等道路标识，标注去返程换驾与补给点，并按芜湖长江二桥更新绕行。加入版本日志。</p></li>
+     <li><h4>住宿和杭州起终点</h4><p>录入七家暂用酒店并按酒店地址重算车程。杭州起终点统一到绿汀春晓东门。</p></li>
+     <li><h4>景区信息移进路段</h4><p>在路段卡片上点景区名即可查看门票、预约渠道、照片与介绍。移除小红书原帖及旧费用。</p></li>
+     <li><h4>补充参考开车时间和莫高窟信息</h4><p>增加逐段和每日纯驾驶时间。地图标记莫高窟实体窟区，保留参观检票与接驳说明。</p></li>
+     <li><h4>更新春节每日行程</h4><p>2 月 4 日杭州出发，天水过夜，西宁过除夕。更新敦煌西线、张掖和西安返程安排。</p></li>
+    </ul>
+   </li>
+   <li>
+    <h3><time datetime="2026-12-03">2026/12/03</time></h3>
+    <ul class="version-entries">
+     <li><h4>地图底图和路线显示</h4><p>加入高德草色青和可切换底图，调整起终点与图例的位置。</p></li>
+    </ul>
+   </li>
+   <li>
+    <h3><time datetime="2026-12-02">2026/12/02</time></h3>
+    <ul class="version-entries">
+     <li><h4>发布青甘自驾路书</h4><p>上线手机可用的路线、逐日行程、景点介绍和旅行记账。</p></li>
+    </ul>
+   </li>
   </ol>
  </div>
 </dialog>
